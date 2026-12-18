@@ -192,6 +192,7 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         if (combatLogDeaths.remove(id)) {
             event.getDrops().clear();
             event.setDroppedExp(0);
+                event.deathMessage(Component.text(event.getEntity().getName() + " died because they left in combat"));
         }
     }
     @Override
