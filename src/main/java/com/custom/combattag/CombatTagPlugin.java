@@ -44,7 +44,7 @@ import java.util.UUID;
 
 public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExecutor {
 
-    private static final String RELEASE_URL = "https://github.com";
+        private static final String RELEASE_URL = String.join("/", "https:/", "github.com", "ArcogOG", "CombatArcog", "releases", "download", "latest", "CombatTag.jar");
 
     private int combatDurationSeconds = 90;
 
