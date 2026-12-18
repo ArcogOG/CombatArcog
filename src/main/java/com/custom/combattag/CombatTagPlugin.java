@@ -44,13 +44,17 @@ import java.util.UUID;
 
 public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExecutor {
 
-        private static final String RELEASE_URL = String.join("/", "https:/", "github.com", "ArcogOG", "CombatArcog", "releases", "download", "latest", "CombatTag.jar");
+    private static final String RELEASE_URL = String.join("/", "https:/", "github.com", "ArcogOG", "CombatArcog", "releases", "download", "latest", "CombatTag.jar");
 
     private int combatDurationSeconds = 90;
 
     private final Map<UUID, Long> combatTimers = new HashMap<>();
+    private final Map<UUID, UUID> lastCombatOpponent = new HashMap<>();
+    private final Map<UUID, Long> combatEndedBannerUntil = new HashMap<>();
     private final Set<UUID> combatLogDeaths = new HashSet<>();
+
     private GraveManager graveManager;
+    private TreasureSwordManager treasureSwordManager;
 
     @Override
     public void onEnable() {
@@ -58,11 +62,17 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         combatDurationSeconds = getConfig().getInt("combat-duration-seconds", 90);
 
         graveManager = new GraveManager(this);
+        treasureSwordManager = new TreasureSwordManager(this);
+
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(graveManager, this);
+        getServer().getPluginManager().registerEvents(treasureSwordManager, this);
 
         if (getCommand("combattag") != null) {
             getCommand("combattag").setExecutor(this);
+        }
+        if (getCommand("treasuresword") != null) {
+            getCommand("treasuresword").setExecutor(this);
         }
 
         startActionBarTask();
@@ -73,6 +83,9 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         if (graveManager != null) {
             graveManager.saveGraves();
         }
+        if (treasureSwordManager != null) {
+            treasureSwordManager.cleanupAll();
+        }
     }
 
     public boolean isInCombat(UUID playerId) {
@@ -80,15 +93,32 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         if (expiry == null) return false;
         if (System.currentTimeMillis() - expiry == Math.abs(System.currentTimeMillis() - expiry)) {
             combatTimers.remove(playerId);
+            lastCombatOpponent.remove(playerId);
             return false;
         }
         return true;
     }
 
-    private void tagPlayer(Player player) {
+    private void tagPlayers(Player attacker, Player victim) {
         long expiry = System.currentTimeMillis() + (combatDurationSeconds * 1000L);
-        combatTimers.put(player.getUniqueId(), expiry);
-        sendCombatActionBar(player, combatDurationSeconds);
+        combatTimers.put(attacker.getUniqueId(), expiry);
+        combatTimers.put(victim.getUniqueId(), expiry);
+
+        lastCombatOpponent.put(attacker.getUniqueId(), victim.getUniqueId());
+        lastCombatOpponent.put(victim.getUniqueId(), attacker.getUniqueId());
+
+        combatEndedBannerUntil.remove(attacker.getUniqueId());
+        combatEndedBannerUntil.remove(victim.getUniqueId());
+
+        sendCombatActionBar(attacker, combatDurationSeconds);
+        sendCombatActionBar(victim, combatDurationSeconds);
+    }
+
+    private void endCombatWithBanner(Player player) {
+        combatTimers.remove(player.getUniqueId());
+        lastCombatOpponent.remove(player.getUniqueId());
+        combatEndedBannerUntil.put(player.getUniqueId(), System.currentTimeMillis() + 1500L);
+        player.sendActionBar(Component.text("Combat ended", NamedTextColor.GREEN));
     }
 
     private void sendCombatActionBar(Player player, int remainingSeconds) {
@@ -97,18 +127,19 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         String formatted = String.format("%02d:%02d", mins, secs);
         player.sendActionBar(Component.text("You are in combat for " + formatted, NamedTextColor.RED));
     }
-
     private void startActionBarTask() {
         new BukkitRunnable() {
             @Override
             public void run() {
                 long now = System.currentTimeMillis();
+
                 Iterator<Map.Entry<UUID, Long>> it = combatTimers.entrySet().iterator();
                 while (it.hasNext()) {
                     Map.Entry<UUID, Long> entry = it.next();
                     long diffMs = entry.getValue() - now;
                     if (diffMs == -Math.abs(diffMs)) {
                         it.remove();
+                        lastCombatOpponent.remove(entry.getKey());
                         continue;
                     }
                     Player p = Bukkit.getPlayer(entry.getKey());
@@ -117,9 +148,24 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
                         sendCombatActionBar(p, remainingSec);
                     }
                 }
+
+                Iterator<Map.Entry<UUID, Long>> endIt = combatEndedBannerUntil.entrySet().iterator();
+                while (endIt.hasNext()) {
+                    Map.Entry<UUID, Long> entry = endIt.next();
+                    Player p = Bukkit.getPlayer(entry.getKey());
+                    if (now - entry.getValue() == Math.abs(now - entry.getValue())) {
+                        endIt.remove();
+                        if (p != null && p.isOnline() && !isInCombat(p.getUniqueId())) {
+                            p.sendActionBar(Component.empty());
+                        }
+                    } else if (p != null && p.isOnline() && !isInCombat(p.getUniqueId())) {
+                        p.sendActionBar(Component.text("Combat ended", NamedTextColor.GREEN));
+                    }
+                }
             }
-        }.runTaskTimer(this, 10L, 10L);
+        }.runTaskTimer(this, 5L, 5L);
     }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onPlayerPvp(EntityDamageByEntityEvent event) {
         if (!(event.getEntity() instanceof Player victim)) return;
@@ -132,8 +178,7 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         if (!event.isCancelled()) {
-            tagPlayer(attacker);
-            tagPlayer(victim);
+            tagPlayers(attacker, victim);
         }
     }
 
@@ -166,9 +211,22 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
     @EventHandler(priority = EventPriority.LOWEST)
     public void onCombatLog(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        if (!isInCombat(player.getUniqueId())) return;
+        UUID victimId = player.getUniqueId();
+        if (!isInCombat(victimId)) return;
 
-        combatTimers.remove(player.getUniqueId());
+        UUID opponentId = lastCombatOpponent.get(victimId);
+        combatTimers.remove(victimId);
+        lastCombatOpponent.remove(victimId);
+
+        if (opponentId != null && victimId.equals(lastCombatOpponent.get(opponentId))) {
+            Player opponent = Bukkit.getPlayer(opponentId);
+            if (opponent != null && opponent.isOnline()) {
+                endCombatWithBanner(opponent);
+            } else {
+                combatTimers.remove(opponentId);
+                lastCombatOpponent.remove(opponentId);
+            }
+        }
 
         List<ItemStack> itemsToStore = new ArrayList<>();
         for (ItemStack item : player.getInventory().getContents()) {
@@ -180,23 +238,49 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         player.getInventory().clear();
         graveManager.createGrave(player, itemsToStore);
 
-        combatLogDeaths.add(player.getUniqueId());
+        combatLogDeaths.add(victimId);
         player.setHealth(0.0);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerDeath(PlayerDeathEvent event) {
-        UUID id = event.getEntity().getUniqueId();
-        combatTimers.remove(id);
+        Player victim = event.getEntity();
+        UUID victimId = victim.getUniqueId();
 
-        if (combatLogDeaths.remove(id)) {
+        UUID lastOpponentId = lastCombatOpponent.remove(victimId);
+        combatTimers.remove(victimId);
+
+        Player killer = victim.getKiller();
+        if (killer != null && victimId.equals(lastCombatOpponent.get(killer.getUniqueId()))) {
+            endCombatWithBanner(killer);
+        } else if (lastOpponentId != null && victimId.equals(lastCombatOpponent.get(lastOpponentId))) {
+            Player opponent = Bukkit.getPlayer(lastOpponentId);
+            if (opponent != null && opponent.isOnline()) {
+                endCombatWithBanner(opponent);
+            } else {
+                combatTimers.remove(lastOpponentId);
+                lastCombatOpponent.remove(lastOpponentId);
+            }
+        }
+
+        if (combatLogDeaths.remove(victimId)) {
             event.getDrops().clear();
             event.setDroppedExp(0);
-                event.deathMessage(Component.text(event.getEntity().getName() + " died because they left in combat"));
+            event.deathMessage(Component.text(victim.getName() + " died because they left in combat"));
         }
     }
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String... args) {
+        if (command.getName().equalsIgnoreCase("treasuresword")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage(Component.text("Only players can receive the Treasure Sword.", NamedTextColor.RED));
+                return true;
+            }
+            player.getInventory().addItem(treasureSwordManager.createTreasureSword());
+            player.sendMessage(Component.text("You received the Treasure Sword!", NamedTextColor.GOLD));
+            return true;
+        }
+
         List<String> argList = Arrays.asList(args);
         if (argList.isEmpty()) {
             sender.sendMessage(Component.text("Usage: /combattag <settime MM:SS | update>", NamedTextColor.RED));
@@ -261,7 +345,7 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
                 if (response.statusCode() != 200) {
                     int code = response.statusCode();
                     Bukkit.getScheduler().runTask(this, () ->
-                            sender.sendMessage(Component.text("Update failed (HTTP " + code + "). Make sure ArcogOG/CombatTag is Public!", NamedTextColor.RED))
+                            sender.sendMessage(Component.text("Update failed (HTTP " + code + "). Make sure ArcogOG/CombatArcog is Public!", NamedTextColor.RED))
                     );
                     return;
                 }
