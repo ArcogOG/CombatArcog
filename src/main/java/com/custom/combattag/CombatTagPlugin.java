@@ -136,13 +136,21 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
                 Iterator<Map.Entry<UUID, Long>> it = combatTimers.entrySet().iterator();
                 while (it.hasNext()) {
                     Map.Entry<UUID, Long> entry = it.next();
+                    UUID playerId = entry.getKey();
                     long diffMs = entry.getValue() - now;
+
                     if (diffMs == -Math.abs(diffMs)) {
                         it.remove();
-                        lastCombatOpponent.remove(entry.getKey());
+                        lastCombatOpponent.remove(playerId);
+                        Player expiredPlayer = Bukkit.getPlayer(playerId);
+                        if (expiredPlayer != null && expiredPlayer.isOnline()) {
+                            combatEndedBannerUntil.put(playerId, now + 1500L);
+                            expiredPlayer.sendActionBar(Component.text("Combat ended", NamedTextColor.GREEN));
+                        }
                         continue;
                     }
-                    Player p = Bukkit.getPlayer(entry.getKey());
+
+                    Player p = Bukkit.getPlayer(playerId);
                     if (p != null && p.isOnline()) {
                         int remainingSec = (int) Math.ceil(diffMs / 1000.0);
                         sendCombatActionBar(p, remainingSec);
@@ -218,7 +226,7 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         combatTimers.remove(victimId);
         lastCombatOpponent.remove(victimId);
 
-        if (opponentId != null && victimId.equals(lastCombatOpponent.get(opponentId))) {
+        if (opponentId != null && isInCombat(opponentId)) {
             Player opponent = Bukkit.getPlayer(opponentId);
             if (opponent != null && opponent.isOnline()) {
                 endCombatWithBanner(opponent);
@@ -251,9 +259,9 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         combatTimers.remove(victimId);
 
         Player killer = victim.getKiller();
-        if (killer != null && victimId.equals(lastCombatOpponent.get(killer.getUniqueId()))) {
+        if (killer != null && isInCombat(killer.getUniqueId())) {
             endCombatWithBanner(killer);
-        } else if (lastOpponentId != null && victimId.equals(lastCombatOpponent.get(lastOpponentId))) {
+        } else if (lastOpponentId != null && isInCombat(lastOpponentId)) {
             Player opponent = Bukkit.getPlayer(lastOpponentId);
             if (opponent != null && opponent.isOnline()) {
                 endCombatWithBanner(opponent);
