@@ -60,9 +60,10 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
     public void onEnable() {
         saveDefaultConfig();
         combatDurationSeconds = getConfig().getInt("combat-duration-seconds", 90);
+        int swordCooldownSeconds = getConfig().getInt("treasure-sword-cooldown-seconds", 40);
 
         graveManager = new GraveManager(this);
-        treasureSwordManager = new TreasureSwordManager(this);
+        treasureSwordManager = new TreasureSwordManager(this, swordCooldownSeconds);
 
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(graveManager, this);
@@ -73,6 +74,9 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         }
         if (getCommand("treasuresword") != null) {
             getCommand("treasuresword").setExecutor(this);
+        }
+        if (getCommand("treasurecooldown") != null) {
+            getCommand("treasurecooldown").setExecutor(this);
         }
 
         startActionBarTask();
@@ -279,7 +283,9 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
     }
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String... args) {
-        if (command.getName().equalsIgnoreCase("treasuresword")) {
+        String cmdName = command.getName().toLowerCase();
+
+        if (cmdName.equals("treasuresword")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage(Component.text("Only players can receive the Treasure Sword.", NamedTextColor.RED));
                 return true;
@@ -290,6 +296,22 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
         }
 
         List<String> argList = Arrays.asList(args);
+
+        if (cmdName.equals("treasurecooldown")) {
+            if (argList.size() != 1 || !argList.get(0).contains(":")) {
+                sender.sendMessage(Component.text("Usage: /treasurecooldown MM:SS (example: 00:40)", NamedTextColor.RED));
+                return true;
+            }
+            Integer parsed = parseMmSs(sender, argList.get(0));
+            if (parsed != null) {
+                treasureSwordManager.setCooldownSeconds(parsed);
+                getConfig().set("treasure-sword-cooldown-seconds", parsed);
+                saveConfig();
+                sender.sendMessage(Component.text("Treasure Sword cooldown set to " + String.format("%02d:%02d", parsed / 60, parsed % 60) + ".", NamedTextColor.GREEN));
+            }
+            return true;
+        }
+
         if (argList.isEmpty()) {
             sender.sendMessage(Component.text("Usage: /combattag <settime MM:SS | update>", NamedTextColor.RED));
             return true;
@@ -300,29 +322,12 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
                 sender.sendMessage(Component.text("Usage: /combattag settime MM:SS (example: 01:30)", NamedTextColor.RED));
                 return true;
             }
-            List<String> split = Arrays.asList(argList.get(1).split(":"));
-            if (split.size() != 2) {
-                sender.sendMessage(Component.text("Invalid format. Use MM:SS (example: 01:30)", NamedTextColor.RED));
-                return true;
-            }
-            try {
-                int mins = Integer.parseInt(split.get(0));
-                int secs = Integer.parseInt(split.get(1));
-                if (mins != Math.abs(mins) || secs != Math.abs(secs) || secs != Math.min(secs, 59)) {
-                    sender.sendMessage(Component.text("Minutes must be 0+ and seconds must be 00-59.", NamedTextColor.RED));
-                    return true;
-                }
-                int total = (mins * 60) + secs;
-                if (total == 0) {
-                    sender.sendMessage(Component.text("Combat time must be at least 00:01.", NamedTextColor.RED));
-                    return true;
-                }
-                combatDurationSeconds = total;
+            Integer parsed = parseMmSs(sender, argList.get(1));
+            if (parsed != null) {
+                combatDurationSeconds = parsed;
                 getConfig().set("combat-duration-seconds", combatDurationSeconds);
                 saveConfig();
-                sender.sendMessage(Component.text("Combat tag duration set to " + String.format("%02d:%02d", mins, secs) + ".", NamedTextColor.GREEN));
-            } catch (NumberFormatException e) {
-                sender.sendMessage(Component.text("Invalid numbers. Use MM:SS (example: 01:30)", NamedTextColor.RED));
+                sender.sendMessage(Component.text("Combat tag duration set to " + String.format("%02d:%02d", parsed / 60, parsed % 60) + ".", NamedTextColor.GREEN));
             }
             return true;
         }
@@ -334,6 +339,31 @@ public class CombatTagPlugin extends JavaPlugin implements Listener, CommandExec
 
         sender.sendMessage(Component.text("Usage: /combattag <settime MM:SS | update>", NamedTextColor.RED));
         return true;
+    }
+
+    private Integer parseMmSs(CommandSender sender, String raw) {
+        List<String> split = Arrays.asList(raw.split(":"));
+        if (split.size() != 2) {
+            sender.sendMessage(Component.text("Invalid format. Use MM:SS (example: 00:40)", NamedTextColor.RED));
+            return null;
+        }
+        try {
+            int mins = Integer.parseInt(split.get(0));
+            int secs = Integer.parseInt(split.get(1));
+            if (mins != Math.abs(mins) || secs != Math.abs(secs) || secs != Math.min(secs, 59)) {
+                sender.sendMessage(Component.text("Minutes must be 0+ and seconds must be 00-59.", NamedTextColor.RED));
+                return null;
+            }
+            int total = (mins * 60) + secs;
+            if (total == 0) {
+                sender.sendMessage(Component.text("Time must be at least 00:01.", NamedTextColor.RED));
+                return null;
+            }
+            return total;
+        } catch (NumberFormatException e) {
+            sender.sendMessage(Component.text("Invalid numbers. Use MM:SS (example: 00:40)", NamedTextColor.RED));
+            return null;
+        }
     }
 
     private void downloadUpdate(CommandSender sender, File currentJarFile) {
