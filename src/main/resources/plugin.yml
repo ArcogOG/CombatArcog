@@ -1,5 +1,5 @@
 name: CombatTag
-version: 1.0.0
+version: 1.1.0
 main: com.custom.combattag.CombatTagPlugin
 api-version: '26.3'
 softdepend: [WorldGuard, WorldEdit]
@@ -8,7 +8,14 @@ commands:
     description: Configure CombatTag timer or update the plugin
     usage: /combattag <settime MM:SS | update>
     permission: combattag.admin
+  treasuresword:
+    description: Gives the custom Treasure Sword
+    usage: /treasuresword
+    permission: combattag.treasuresword
 permissions:
   combattag.admin:
     description: Allows configuring combat time and updating the plugin
+    default: op
+  combattag.treasuresword:
+    description: Allows spawning the Treasure Sword
     default: op
