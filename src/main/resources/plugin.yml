@@ -1,5 +1,5 @@
 name: CombatTag
-version: 1.1.0
+version: 1.2.0
 main: com.custom.combattag.CombatTagPlugin
 api-version: '26.3'
 softdepend: [WorldGuard, WorldEdit]
@@ -12,9 +12,13 @@ commands:
     description: Gives the custom Treasure Sword
     usage: /treasuresword
     permission: combattag.treasuresword
+  treasurecooldown:
+    description: Sets the Treasure Sword ability cooldown (MM:SS)
+    usage: /treasurecooldown MM:SS
+    permission: combattag.admin
 permissions:
   combattag.admin:
-    description: Allows configuring combat time and updating the plugin
+    description: Allows configuring timers and updating the plugin
     default: op
   combattag.treasuresword:
     description: Allows spawning the Treasure Sword
