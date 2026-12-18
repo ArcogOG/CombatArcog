@@ -45,19 +45,29 @@ public class TreasureSwordManager implements Listener {
     private final NamespacedKey healthModKey;
     private final NamespacedKey reachModKey;
 
+    private int cooldownSeconds;
     private final Map<UUID, Long> activeAbilityUntil = new HashMap<>();
     private final Map<UUID, Long> cooldownUntil = new HashMap<>();
 
-    public TreasureSwordManager(JavaPlugin plugin) {
+    public TreasureSwordManager(JavaPlugin plugin, int initialCooldownSeconds) {
         this.plugin = plugin;
+        this.cooldownSeconds = initialCooldownSeconds;
         this.swordKey = new NamespacedKey(plugin, "treasure_sword");
         this.healthModKey = new NamespacedKey(plugin, "treasure_sword_health");
         this.reachModKey = new NamespacedKey(plugin, "treasure_sword_reach");
     }
 
+    public void setCooldownSeconds(int cooldownSeconds) {
+        this.cooldownSeconds = cooldownSeconds;
+    }
+
     public ItemStack createTreasureSword() {
         ItemStack sword = new ItemStack(Material.NETHERITE_SWORD);
         ItemMeta meta = sword.getItemMeta();
+
+        int mins = cooldownSeconds / 60;
+        int secs = cooldownSeconds % 60;
+        String formattedCd = String.format("%02d:%02d", mins, secs);
 
         meta.displayName(Component.text("Treasure Sword", NamedTextColor.GOLD)
                 .decoration(TextDecoration.ITALIC, false)
@@ -68,7 +78,7 @@ public class TreasureSwordManager implements Listener {
                 Component.text("• Speed II & 15 Max Hearts + 5-Heart Heal (15s)", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false),
                 Component.text("• Every hit is a Critical Hit + 0.25 Reach", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false),
                 Component.text("• 50% chance to pierce through Shields", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false),
-                Component.text("• Cooldown: 40s", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)
+                Component.text("• Cooldown: " + formattedCd, NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)
         ));
 
         meta.setItemModel(Material.GOLDEN_SWORD.getKey());
@@ -113,12 +123,14 @@ public class TreasureSwordManager implements Listener {
         Long cdExpiry = cooldownUntil.get(id);
         if (cdExpiry != null && now != Math.max(now, cdExpiry)) {
             int remSec = (int) Math.ceil((cdExpiry - now) / 1000.0);
-            player.sendActionBar(Component.text("Treasure Sword on cooldown: " + remSec + "s", NamedTextColor.RED));
+            int mins = remSec / 60;
+            int secs = remSec % 60;
+            player.sendActionBar(Component.text("Treasure Sword on cooldown: " + String.format("%02d:%02d", mins, secs), NamedTextColor.RED));
             return;
         }
 
         activeAbilityUntil.put(id, now + 15_000L);
-        cooldownUntil.put(id, now + 40_000L);
+        cooldownUntil.put(id, now + (cooldownSeconds * 1000L));
 
         player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 300, 1, false, true, true));
         player.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 300, 0, false, false, true));
